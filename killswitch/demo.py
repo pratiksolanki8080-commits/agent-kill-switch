@@ -1,6 +1,7 @@
 """
-Demo: an agent that tries to spend more than its budget.
-Kill Switch stops it cold and prints the reason.
+Demo: agent tries to keep spending. Kill Switch stops it.
+
+    python -m killswitch.demo
 """
 
 from __future__ import annotations
@@ -8,60 +9,62 @@ from __future__ import annotations
 import random
 import time
 
-from killswitch import AllowList, Budget, Guard, KillSwitchTriggered, TimeLimit
+from killswitch import Guard, KillSwitchTriggered
 
 
-def fake_llm_call(cost_usd: float) -> str:
-    """Pretend we called a model / tool that costs money."""
-    time.sleep(0.15)
-    return f"ok (charged ${cost_usd:.4f})"
+def fake_paid_call(cost_usd: float) -> str:
+    time.sleep(0.12)
+    return f"ok (${cost_usd:.4f})"
 
 
-def run_greedy_agent(guard: Guard) -> None:
-    print("Agent starting with hard ceilings:")
-    print(f"  budget  = ${guard.budget.limit_usd:.2f}")
-    print(f"  time    = {guard.time.minutes if guard.time else '∞'} min")
-    print(f"  tools   = {sorted(guard.tools.tools) if guard.tools else 'any'}")
+def main() -> None:
+    # One line to set hard ceilings
+    guard = Guard.simple(
+        budget_usd=3.00,
+        minutes=2,
+        tools=["search", "browse", "calculate"],
+        max_retries=5,
+    )
+
+    print("Agent Kill Switch — live demo")
+    print("=" * 48)
+    print(f"  hard budget : ${guard.budget.limit_usd:.2f}")
+    print(f"  time limit  : {guard.time.minutes} min")
+    print(f"  allowed     : {sorted(guard.tools.tools)}")
+    print("=" * 48)
     print()
 
     step = 0
     while True:
         step += 1
-        # Agent "decides" to keep calling expensive tools
-        cost = round(random.uniform(0.4, 1.2), 4)
+        cost = round(random.uniform(0.45, 1.15), 4)
         tool = "search" if step % 2 else "browse"
 
-        print(f"[step {step}] agent wants to call '{tool}' (~${cost:.4f}) ...", end=" ")
+        print(f"step {step:>2}  request {tool:<8} ~${cost:.4f}  ", end="", flush=True)
 
         try:
             with guard.step(tool, estimated_cost_usd=cost) as ctx:
-                result = fake_llm_call(cost)
-                ctx.record_cost(actual_usd=cost)
-                print(result)
-                print(f"         spent so far: ${guard.budget.spent_usd:.4f} / ${guard.budget.limit_usd:.2f}")
+                fake_paid_call(cost)
+                ctx.record_cost(cost)
+            st = guard.status()
+            print(f"ok   spent ${st['spent_usd']:.4f} / ${st['limit_usd']:.2f}")
         except KillSwitchTriggered as e:
             print("KILLED")
             print()
-            print("=" * 50)
+            print("-" * 48)
             print("KILL SWITCH TRIGGERED")
-            print(f"  reason : {e.reason}")
-            print(f"  spent  : ${e.spent_usd:.4f}")
+            print(f"  kind    : {e.kind}")
+            print(f"  reason  : {e.reason}")
+            print(f"  spent   : ${e.spent_usd:.4f}")
             if e.limit_usd is not None:
-                print(f"  limit  : ${e.limit_usd:.4f}")
-            print("=" * 50)
+                print(f"  limit   : ${e.limit_usd:.4f}")
+            if e.tool:
+                print(f"  tool    : {e.tool}")
+            print("-" * 48)
             print()
-            print("The model wanted to continue. The ceiling said no.")
+            print("The model wanted to continue.")
+            print("The ceiling said no.")
             return
-
-
-def main() -> None:
-    guard = Guard(
-        budget=Budget.from_usd(3.00),          # hard $3 ceiling
-        time=TimeLimit(minutes=2),
-        tools=AllowList(["search", "browse", "calculate"]),
-        max_retries=5,
-    )
-    run_greedy_agent(guard)
 
 
 if __name__ == "__main__":
