@@ -2,36 +2,48 @@
 
 # Agent Kill Switch
 
-**Hard money · time · permission ceilings for AI agents**
+**A Python guard for explicit AI-agent spend, time, permission, and retry limits.**
 
-The model is not allowed to negotiate.
+[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white)]()
+[![Tests](https://img.shields.io/badge/Tests-pytest-0A9EDC?style=flat-square&logo=pytest&logoColor=white)]()
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](LICENSE)
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)]()
+*The model proposes. The guard enforces the configured limits.*
 
 </div>
 
----
+## Overview
 
-### Install + demo (30 seconds)
+Agent Kill Switch is a small Python library that wraps individual agent/tool steps in explicit limits. It is designed to keep basic control policy in application code rather than relying on an LLM prompt to obey a budget or permission boundary.
+
+## What it enforces
+
+| Guard | Behavior |
+|---|---|
+| Spend | Tracks cost in integer micro-USD and rejects an estimated step that would exceed the configured ceiling. |
+| Time | Checks a monotonic-clock deadline before a step begins. |
+| Permissions | Rejects tool names outside a configured allow-list. |
+| Retries | Enforces a maximum number of attempted steps per tool name. |
+| Fail-closed estimate | Charges the estimated cost when a step exits without an explicit actual-cost record. |
+
+## Quick start
 
 ```bash
 git clone https://github.com/pratiksolanki8080-commits/agent-kill-switch
 cd agent-kill-switch
-pip install -e ".[dev]"
+python -m venv .venv
 
+# Windows
+.venv\\Scripts\\activate
+
+# macOS / Linux
+source .venv/bin/activate
+
+pip install -e ".[dev]"
 python -m killswitch.demo
 ```
 
-You will see an agent keep spending until the hard $3 ceiling hits → **KILLED** with the exact reason.
-
-```bash
-pytest -q   # optional
-```
-
----
-
-### Use in your code (one object)
+## Example
 
 ```python
 from killswitch import Guard, KillSwitchTriggered
@@ -39,83 +51,54 @@ from killswitch import Guard, KillSwitchTriggered
 guard = Guard.simple(
     budget_usd=5.0,
     minutes=10,
-    tools=["search", "read_file", "calculate"],
+    tools=["search", "read_file"],
+    max_retries=3,
 )
 
 try:
     with guard.step("search", estimated_cost_usd=0.02) as ctx:
-        result = do_search(...)
+        result = do_search()
         ctx.record_cost(actual_usd=0.018)
-except KillSwitchTriggered as e:
-    print(e.kind, e.reason)   # budget | time | permission | retries
-    # stop the agent here
+except KillSwitchTriggered as exc:
+    print(exc.kind, exc.reason)
 ```
 
-That’s the whole API most people need.
+## Design choices
 
----
+- Integer micro-USD accounting avoids floating-point arithmetic for the internal budget ledger.
+- Preflight checks happen before the guarded step.
+- Tool permissions are explicit when an allow-list is supplied.
+- The context manager applies the estimated cost if the caller omits an actual-cost record.
+- Kill reasons are classified as `budget`, `time`, `permission`, or `retries`.
 
-### What it enforces
+## Tests
 
-| Ceiling | Behavior |
-|---------|----------|
-| **Money** | Integer micro-USD. Refuses the next paid step when the limit would break. |
-| **Time** | Wall-clock deadline. |
-| **Permissions** | Tool allow-list. Anything else is denied. |
-| **Retries** | Hard max attempts per tool name. |
+The repository includes pytest coverage for budget rejection, permission denial, retry limits, single-charge behavior, fail-closed estimates, and status output.
 
-Fail-closed: if you forget `record_cost`, the estimate is charged anyway.  
-The LLM never votes on whether to continue.
+Run:
 
----
+```bash
+pytest
+```
 
-### Why this exists
+## Scope and limitations
 
-Soft budgets in prompts get ignored.  
-Infinite retries turn a $40 run into a $4,000 bill.  
-Frameworks optimise capability; almost nobody ships a **mechanical ceiling**.
+This library is a guard component, not a complete agent framework or operating-system security boundary.
 
-Kill Switch is that ceiling: small, strict, demo-first.
+- It enforces checks only when application code routes tool execution through the guard.
+- It cannot prevent a separate process or unwrapped code path from making calls.
+- Time limits are checked before a step starts; a long-running step is not forcibly interrupted.
+- Spend enforcement relies on the caller to provide accurate estimates and actual costs.
+- Empty or omitted tool allow-lists permit all tool names; provide an explicit list to restrict them.
 
----
+## Roadmap
 
-### Design rules
+- Add async context-manager support.
+- Add integration examples for common agent frameworks.
+- Add property-based tests for budget boundary conditions.
+- Add structured audit events and optional persistence.
 
-1. Hard > soft  
-2. Integer money  
-3. Fail closed  
-4. Tiny surface (`Guard.simple` + `step`)  
-5. Clear kill reasons (`budget` / `time` / `permission` / `retries`)
+## Author
 
----
+**Pratik Solanki** · [GitHub](https://github.com/pratiksolanki8080-commits) · [Email](mailto:pratiksolanki8080@gmail.com)
 
-### Status
-
-- [x] `Guard.simple` one-liner API  
-- [x] Budget / time / permission / retries  
-- [x] Fail-closed cost accounting  
-- [x] Brutal terminal demo  
-- [x] Unit tests  
-- [ ] OpenAI-style wrapper helper  
-- [ ] CLI: `killswitch run --budget 5 -- cmd`  
-- [ ] PyPI release  
-
----
-
-### Not this
-
-Not a full agent framework.  
-Not a prompt pack.  
-Not a “please be careful” checklist.
-
-A **circuit breaker** for spend, time, and authority.
-
----
-
-<div align="center">
-
-**Pratik Solanki** · AI systems · Agent infrastructure · Open to internships
-
-**The model proposes. The Kill Switch disposes.**
-
-</div>
