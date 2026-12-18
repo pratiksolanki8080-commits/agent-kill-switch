@@ -34,7 +34,7 @@ cd agent-kill-switch
 python -m venv .venv
 
 # Windows
-.venv\\Scripts\\activate
+.venv\Scripts\activate
 
 # macOS / Linux
 source .venv/bin/activate
