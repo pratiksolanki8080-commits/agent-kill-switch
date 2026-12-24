@@ -13,6 +13,8 @@ dev = ["pytest>=8.0"]
 
 [project.scripts]
 killswitch-demo = "killswitch.demo:main"
+replayfence-demo = "replayfence.demo:main"
+replayfence-bench = "replayfence.bench:main"
 
 [build-system]
 requires = ["setuptools>=68"]
@@ -20,7 +22,10 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["killswitch*"]
+include = ["killswitch*", "replayfence*"]
+
+[tool.setuptools.package-data]
+replayfence = ["dashboard.html"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

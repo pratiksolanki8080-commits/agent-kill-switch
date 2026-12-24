@@ -16,6 +16,14 @@
 
 Agent Kill Switch is a small Python library that wraps individual agent/tool steps in explicit limits. It is designed to keep basic control policy in application code rather than relying on an LLM prompt to obey a budget or permission boundary.
 
+## What if a booking succeeds and the reply disappears?
+
+A retry budget can allow a second booking. [ReplayFence](lab/README.md) is a standalone experiment that records the intended action before sending it, then checks what the provider can safely repeat. The existing guard works independently.
+
+Run `python -m replayfence.demo` from this checkout to drop a real local HTTP response. [Explore the 360 simulated runs](lab/README.md#reproduce-the-experiment) to see when retries help and when they duplicate work.
+
+[![ReplayFence compares two retry policies against the booking ledger](lab/dashboard.png)](lab/README.md)
+
 ## What it enforces
 
 | Guard | Behavior |
