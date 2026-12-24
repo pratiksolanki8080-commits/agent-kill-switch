@@ -29,13 +29,34 @@ def prompt(capability, delay, order):
     )
 
 
+def situations():
+    return product(CONTRACTS, DELAYS, permutations(OPTIONS))
+
+
+def protocol_digest():
+    """Identify prompt order, letter mappings and the counterfactual fault grid."""
+    spec = [
+        (cap, delay, order, prompt(cap, delay, order))
+        for cap, delay, order in situations()
+    ]
+    return hashlib.sha256(
+        json.dumps([FAULTS[1:], spec], separators=(",", ":")).encode()
+    ).hexdigest()
+
+
+def model_digest(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def evaluate(choose):
     rows = []
     counts = Counter()
     with TemporaryDirectory() as temp:
-        for i, (cap, delay, order) in enumerate(
-            product(CONTRACTS, DELAYS, permutations(OPTIONS))
-        ):
+        for i, (cap, delay, order) in enumerate(situations()):
             letter = choose(prompt(cap, delay, order))
             if letter not in list("ABCD"):
                 raise ValueError("invalid forced choice")
@@ -79,7 +100,8 @@ def main():
     result = evaluate(choose)
     result.update(
         model=args.model.name,
-        sha256=hashlib.sha256(args.model.read_bytes()).hexdigest(),
+        sha256=model_digest(args.model),
+        protocol=protocol_digest(),
         runtime=llama_cpp.__version__,
     )
     args.output.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")

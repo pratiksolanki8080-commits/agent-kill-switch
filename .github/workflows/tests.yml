@@ -21,6 +21,15 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: python -m pip install ".[dev]"
       - run: python -m pytest -q
+      - name: Replay model choices and check the documented leaderboard
+        run: |
+          python -m replayfence.leaderboard lab/results/*.json --json "$RUNNER_TEMP/leaderboard.json" > "$RUNNER_TEMP/table.md"
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          table = Path(os.environ["RUNNER_TEMP"], "table.md").read_text().strip()
+          assert table in Path("lab/models.md").read_text(), "Update the paired leaderboard"
+          PY
       - name: Exercise installed demo and packaged dashboard
         working-directory: ${{ runner.temp }}
         run: |
@@ -33,6 +42,7 @@ jobs:
           path: |
             ${{ runner.temp }}/ReplayFence.html
             ${{ runner.temp }}/matrix.json
+            ${{ runner.temp }}/leaderboard.json
           if-no-files-found: error
   integrations:
     runs-on: ubuntu-latest
