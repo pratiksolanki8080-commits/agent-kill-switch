@@ -109,15 +109,22 @@ class Fence:
             raise ValueError("use a persistent file")
         self.path = Path(path).resolve()
         self.clock = clock
-        with self._transaction() as db:
-            db.execute("""CREATE TABLE IF NOT EXISTS fence_v1(
+        self._initialize()
+
+    _lock = ""
+
+    _schema = """CREATE TABLE IF NOT EXISTS fence_v1(
                 scope TEXT, operation TEXT, signature TEXT NOT NULL,
-                token TEXT UNIQUE NOT NULL, started REAL NOT NULL,
+                token TEXT UNIQUE NOT NULL, started DOUBLE PRECISION NOT NULL,
                 writes INTEGER NOT NULL, reference TEXT,
-                PRIMARY KEY(scope, operation))""")
+                PRIMARY KEY(scope, operation))"""
+
+    def _initialize(self):
+        with self._transaction() as db:
+            db.execute(self._schema)
 
     @contextmanager
-    def _transaction(self) -> Iterator[sqlite3.Connection]:
+    def _transaction(self, identity=None) -> Iterator[sqlite3.Connection]:
         with closing(
             sqlite3.connect(self.path, timeout=10, isolation_level=None)
         ) as db:
@@ -149,9 +156,10 @@ class Fence:
             )
         ).hexdigest()
         identity = (intent.scope, intent.operation)
-        with self._transaction() as db:
+        with self._transaction(identity) as db:
             row = db.execute(
-                "SELECT * FROM fence_v1 WHERE scope=? AND operation=?", identity
+                "SELECT * FROM fence_v1 WHERE scope=? AND operation=?" + self._lock,
+                identity,
             ).fetchone()
             if row is None:
                 token = uuid.uuid4().hex
@@ -183,7 +191,7 @@ class Fence:
             # A missing record can also mean a stale read or an in-flight write.
             with self._transaction() as db:
                 current = db.execute(
-                    "SELECT * FROM fence_v1 WHERE token=?", (token,)
+                    "SELECT * FROM fence_v1 WHERE token=?" + self._lock, (token,)
                 ).fetchone()
                 attempts = current["writes"]
                 if current["reference"] is not None:
@@ -197,7 +205,8 @@ class Fence:
                 if not 0 <= self.clock() - started < contract.replay_seconds:
                     return Decision("review", "outside_window", attempts)
                 db.execute(
-                    "UPDATE fence_v1 SET writes=writes+1 WHERE token=?", (token,)
+                    "UPDATE fence_v1 SET writes=writes+1 WHERE token=?",
+                    (token,),
                 )
                 attempts += 1
 
@@ -229,7 +238,8 @@ class Fence:
                 (receipt.reference, token),
             )
             row = db.execute(
-                "SELECT reference,writes FROM fence_v1 WHERE token=?", (token,)
+                "SELECT reference,writes FROM fence_v1 WHERE token=?" + self._lock,
+                (token,),
             ).fetchone()
             if row["reference"] != receipt.reference:
                 raise IntentConflict("provider returned inconsistent references")

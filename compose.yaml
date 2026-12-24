@@ -1,0 +1,19 @@
+services:
+  database:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_PASSWORD: lab-only
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -h 127.0.0.1"]
+      interval: 2s
+      timeout: 4s
+      retries: 20
+  tests:
+    build: .
+    depends_on:
+      database:
+        condition: service_healthy
+    environment:
+      RF_TEST_DSN: postgresql://postgres:lab-only@database/postgres

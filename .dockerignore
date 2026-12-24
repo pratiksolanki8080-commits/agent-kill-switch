@@ -1,0 +1,9 @@
+*
+!pyproject.toml
+!LICENSE
+!README.md
+!killswitch/
+!tests/
+!replayfence/
+**/__pycache__
+!lab/results/

@@ -24,6 +24,8 @@ Run `python -m replayfence.demo` from this checkout to drop a real local HTTP re
 
 [![ReplayFence compares two retry policies against the booking ledger](lab/dashboard.png)](lab/README.md)
 
+[MCP, LangChain and PostgreSQL quickstart](lab/integrations.md) · [Local model experiment](lab/models.md)
+
 ## What it enforces
 
 | Guard | Behavior |

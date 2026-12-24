@@ -9,6 +9,8 @@ authors = [{ name = "Pratik Solanki" }]
 dependencies = []
 
 [project.optional-dependencies]
+postgres = ["psycopg[binary]>=3.2,<4"]
+frameworks = ["langchain-core>=1,<2", "mcp>=1.20,<2"]
 dev = ["pytest>=8.0"]
 
 [project.scripts]

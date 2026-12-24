@@ -55,7 +55,7 @@ def reserve(provider, account_id, order_id, validated_args):
 
 The journal serializes reservations with SQLite BEGIN IMMEDIATE and releases the transaction before network I/O. A crash can leave a reserved operation that never reached the provider. A missing local receipt cannot prove remote failure. See [tests](../tests/test_fence.py) for a hard process exit after an independent database commit and 16 concurrent callers.
 
-All workers must share one durable local file on one host. Protect that file and its backups. The journal retains scope, operation, token, timestamps, attempt count, a signature of the request and the provider reference indefinitely. It provides no encryption. A stale backup, lost journal, unbounded delayed packet, clock jump or incorrect provider contract can defeat these assumptions. This prototype offers no distributed exactly-once guarantee. The existing budget guard is independent. Apply authorization and spending limits separately.
+With SQLite, all workers must share one durable local file on one host. For multiple hosts, see the [PostgreSQL and framework guide](integrations.md). Protect that file and its backups. The journal retains scope, operation, token, timestamps, attempt count, a signature of the request and the provider reference indefinitely. It provides no encryption. A stale backup, lost journal, unbounded delayed packet, clock jump or incorrect provider contract can defeat these assumptions. This prototype offers no distributed exactly-once guarantee. The existing budget guard is independent. Apply authorization and spending limits separately.
 
 ## Research and prior work
 
