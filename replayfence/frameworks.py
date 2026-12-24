@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 from dataclasses import asdict
+from typing import Any
 
 from .engine import Contract, Fence, Intent, Provider
 
@@ -12,7 +13,7 @@ def bind(
     """Freeze arguments before exposing the tool. Re-authorize for each session."""
     args = deepcopy(approved)
 
-    def execute() -> dict:
+    def execute() -> dict[str, Any]:
         """Execute the approved action. A review result requires reconciliation."""
         return asdict(fence.execute(intent, args, contract, provider))
 

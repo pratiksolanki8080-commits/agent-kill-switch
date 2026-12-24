@@ -6,6 +6,7 @@ import http.client
 import json
 import tempfile
 import threading
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
@@ -44,7 +45,9 @@ class LocalBookings:
         return self.request(key, None)
 
 
-def demo():
+@contextmanager
+def booking_service(*, stale_once=False):
+    """Keep the simulated provider alive across independent tool sessions."""
     rows = {}
     requests = []
 
@@ -69,6 +72,9 @@ def demo():
 
         def do_GET(self):
             requests.append("GET")
+            if stale_once and requests.count("GET") == 1:
+                self.send_error(404)
+                return
             self.respond(self.headers["Idempotency-Key"])
 
         def respond(self, key):
@@ -81,34 +87,38 @@ def demo():
             self.end_headers()
             self.wfile.write(result)
 
-    with (
-        tempfile.TemporaryDirectory() as folder,
-        HTTPServer(("127.0.0.1", 0), Handler) as server,
-    ):
+    with HTTPServer(("127.0.0.1", 0), Handler) as server:
         worker = threading.Thread(
             target=server.serve_forever, args=(0.02,), daemon=True
         )
         worker.start()
         try:
-            service = LocalBookings(server.server_port)
-            intent = Intent("student-demo", "order-42/seat-1", "book_seat")
-            contract = Contract("demo-v1", replay_seconds=8, lookup=True)
-            outputs = []
-            for call_id in ("call_1", "call_2", "call_3"):
-                # Recorded-shape inputs, no LLM or API credentials involved.
-                call = {
-                    "type": "function_call",
-                    "name": "book_seat",
-                    "call_id": call_id,
-                    "arguments": '{"seat":"14A"}',
-                }
-                fence = Fence(Path(folder) / "journal.sqlite")
-                output = dispatch(fence, intent, call, contract, service)
-                outputs.append(json.loads(output["output"]))
-            return {"actions": outputs, "http": requests, "bookings": len(rows)}
+            yield LocalBookings(server.server_port), requests, rows
         finally:
             server.shutdown()
             worker.join()
+
+
+def demo():
+    with (
+        tempfile.TemporaryDirectory() as folder,
+        booking_service() as (service, requests, rows),
+    ):
+        intent = Intent("student-demo", "order-42/seat-1", "book_seat")
+        contract = Contract("demo-v1", replay_seconds=8, lookup=True)
+        outputs = []
+        for call_id in ("call_1", "call_2", "call_3"):
+            # Recorded-shape inputs, no LLM or API credentials involved.
+            call = {
+                "type": "function_call",
+                "name": "book_seat",
+                "call_id": call_id,
+                "arguments": '{"seat":"14A"}',
+            }
+            fence = Fence(Path(folder) / "journal.sqlite")
+            output = dispatch(fence, intent, call, contract, service)
+            outputs.append(json.loads(output["output"]))
+        return {"actions": outputs, "http": requests, "bookings": len(rows)}
 
 
 def main():

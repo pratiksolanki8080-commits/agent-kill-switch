@@ -87,3 +87,65 @@ def test_reproduce_model_results():
         replay = evaluate(lambda question, seq=answers: next(seq))
         assert replay["outcomes"] == record["outcomes"]
         assert sum(replay["outcomes"].values()) == 1440
+
+
+@pytest.mark.parametrize("stale", [False, True])
+def test_stdio_handoff(stale):
+    pytest.importorskip("langchain_core")
+    pytest.importorskip("mcp")
+    from replayfence.handoff import handoff
+
+    report = asyncio.run(handoff(stale_once=stale))
+    assert report["bookings"] == 1
+    assert report["http"] == ["POST", "GET"] + (["GET"] if stale else [])
+    first, second, last = report["actions"]
+    assert first == {
+        "state": "review",
+        "reason": "unknown_outcome",
+        "attempts": 1,
+        "reference": None,
+    }
+    assert second["reason"] == ("no_deduplication" if stale else "reconciled")
+    assert second["reference"] == (None if stale else "booking-1")
+    assert last == {
+        "state": "confirmed",
+        "reason": "reconciled" if stale else "cached",
+        "attempts": 1,
+        "reference": "booking-1",
+    }
+
+
+def _remote_worker(op, port):
+    from replayfence.demo import LocalBookings
+    from replayfence.postgres import PostgresFence
+
+    journal = PostgresFence(os.environ["RF_TEST_DSN"])
+    return journal.execute(
+        Intent("http-workers", op, "book"),
+        ARGS,
+        Contract("lookup-only", lookup=True),
+        LocalBookings(port),
+    )
+
+
+@pytest.mark.skipif(not os.getenv("RF_TEST_DSN"), reason="requires isolated PostgreSQL")
+def test_postgres_recovery_with_delayed_visibility():
+    from replayfence.demo import booking_service
+
+    op = uuid4().hex
+    with booking_service(stale_once=True) as (service, requests, rows):
+        # Simulate a worker disappearing after its reply is lost. All later
+        # requests start only after the first write is visible in the ledger.
+        assert _remote_worker(op, service.port).reason == "unknown_outcome"
+        with ProcessPoolExecutor(4, mp_context=get_context("spawn")) as pool:
+            futures = [pool.submit(_remote_worker, op, service.port) for _ in range(12)]
+            results = [f.result(timeout=30) for f in futures]
+        assert any(r.reason == "reconciled" for r in results)
+        assert all(
+            r.attempts == 1 and r.reference in (None, "booking-1") for r in results
+        )
+        assert len(rows) == requests.count("POST") == 1
+        assert requests.count("GET") >= 2
+        before = requests.copy()
+        assert _remote_worker(op, service.port).reason == "cached"
+        assert requests == before

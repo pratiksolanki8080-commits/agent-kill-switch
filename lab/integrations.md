@@ -10,6 +10,26 @@ docker compose down -v
 
 The Compose project starts an isolated, disposable PostgreSQL service and a test container. Use it for local testing only. The fixture password is public. No port is published. The integration test spawns four processes against one database. Twelve concurrent submissions for one unkeyed action should produce one dispatch. A separate keyed booking loses its reply and recovers through bounded replay.
 
+## Recover across a real MCP restart
+
+With the frameworks extra installed, run both commands from the checkout. They start a loopback HTTP provider, two successive MCP server processes over stdio and a LangChain caller. Each run uses a new temporary SQLite journal. No API key, model or external service is needed.
+
+```sh
+python -m replayfence.handoff
+python -m replayfence.handoff --stale-once
+```
+
+| Caller | Immediate visibility | First lookup returns 404 |
+|---|---|---|
+| MCP process 1 | POST commits, reply lost | POST commits, reply lost |
+| MCP process 2 | GET finds booking-1 | GET misses, action stays under review |
+| LangChain | Reads the cached receipt | GET finds booking-1 |
+| Provider ledger | One booking, two requests | One booking, three requests |
+
+The MCP client checks tool discovery and reads the decision from structuredContent. Each server exits before the next caller starts. The provider stays alive across sessions. The contract permits lookup only. A 404 cannot establish that the original write failed. If no caller can confirm the receipt, keep the original operation under review.
+
+The Compose tests also send 12 recovery calls through a four-process pool sharing PostgreSQL after a lost HTTP reply. The first lookup misses. The test counts actual POST requests separately from bookings so that provider deduplication cannot conceal an extra write. Concurrent reads may overlap. The last call must use the cached receipt without any HTTP traffic.
+
 ## Private tool sessions
 
 This example runs entirely against the fictional in-memory service. Run from the repository root.
