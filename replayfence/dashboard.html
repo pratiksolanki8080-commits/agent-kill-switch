@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ReplayFence · Fault lab</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#142b35;--sub:#4f656e;--line:#d7e0df;--green:#068672;--red:#d85540;--amber:#efbd57;--grey:#b3c4c8}
+body{margin:0;background:#f4f6f4;color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+main{width:min(1110px,94%);margin:auto;padding-bottom:48px}
+header,.between,.legend,.bar,.choices{display:flex;align-items:center;gap:14px}
+header,.between{justify-content:space-between}
+header{border-bottom:1px solid var(--line);padding:20px 0}
+.logo{font-size:22px;font-weight:800;letter-spacing:-1px}
+.logo:before{content:'//';color:var(--green);margin-right:9px;font:900 25px monospace}
+small,label,th{font:600 11px/1.6 ui-monospace,monospace;text-transform:uppercase;letter-spacing:1px;color:var(--sub)}
+h1,h2,p{margin:0}
+h1{font-size:clamp(27px,4vw,44px);letter-spacing:-1.6px;line-height:1.13;margin:26px 0 9px}
+h2{font-size:19px;letter-spacing:-.4px}
+p{color:var(--sub)}
+.choices{margin:23px 0;display:grid;grid-template-columns:1.35fr 1fr .75fr 1fr}
+select,button{display:block;font:600 14px system-ui;color:var(--ink);background:white;border:1px solid #b6c9c9;padding:11px;border-radius:8px;cursor:pointer;width:100%;margin-top:5px}
+.cards{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+article,section{border:1px solid var(--line);padding:20px 23px;background:white;border-radius:14px;min-width:0}
+article:last-child{background:#102f39;color:#f7faf9;border-color:#102f39}
+article:last-child small,article:last-child time{color:#a9bfbe}
+article:last-child .between{border-color:#38606b}
+article .between{padding-bottom:14px;border-bottom:1px solid var(--line)}
+.badge{border-radius:30px;padding:5px 12px;font-size:13px;font-weight:700}
+.duplicate{background:#ffe4de;color:#973320}
+.confirmed{background:#c5f3e1;color:#075844}
+.unconfirmed,.missing{background:#fff1c9;color:#744705}
+li{list-style:none;display:flex;align-items:baseline;gap:10px;font:14px/1.55 ui-monospace,monospace}
+ol{padding:0;min-height:156px;margin:16px 0 0}
+time{color:var(--sub);min-width:36px}
+li:before{content:'';border-radius:100%;background:#80b9b0;width:7px;height:7px;flex-shrink:0}
+.note{margin:16px 0 26px;padding-left:14px;border-left:3px solid var(--green);font-size:15px}
+.legend{gap:12px;font-size:12px;flex-wrap:wrap}
+.legend i{width:10px;height:10px;display:inline-block;margin-right:5px;border-radius:3px}
+.bar{gap:2px;height:13px;border-radius:4px;overflow:hidden}
+.bar i{height:100%}
+table{width:100%;border-collapse:collapse;margin:14px 0;font-variant-numeric:tabular-nums}
+td,th{padding:8px 4px;text-align:right;border-bottom:1px solid #edf0ef}
+td:first-child,th:first-child{text-align:left;width:150px}
+td:nth-child(2){width:38%}
+tr:last-child td{font-weight:750;border-bottom:none}
+.scroll{overflow:auto}
+footer{margin:18px 2px;color:var(--sub);font-size:13px}
+@media(max-width:800px){.choices{grid-template-columns:1fr 1fr}.cards{grid-template-columns:1fr}.between{flex-wrap:wrap}table{min-width:640px}header small{font-size:9px}article,section{padding:16px}ol{min-height:0}}
+</style>
+<main>
+<header><span class="logo">ReplayFence</span><small>Fault lab &nbsp; / &nbsp; 360 synthetic runs</small></header>
+<h1>One booking. How many commits?</h1>
+<p>Replay the same failure through two policies. The provider ledger reveals what actually happened.</p>
+<div class="choices">
+<label>Failure<select id="fault"><option value="lost_reply">Reply lost after commit</option><option value="before_commit">Lost before commit</option><option value="late_commit">Late commit</option><option value="stale_read">Stale lookup</option><option value="outage">Service outage</option><option value="healthy">Healthy control</option></select></label>
+<label>Provider support<select id="contract"><option value="key+lookup">Key + lookup</option><option value="lookup">Lookup only</option><option value="key">Key only</option><option value="plain">Neither</option></select></label>
+<label>Retry at<select id="delay"><option value="1">1 second</option><option value="6">6 seconds</option><option value="12">12 seconds</option></select></label>
+<label>Compare with<select id="policy"></select></label>
+</div>
+<div class="cards" aria-live="polite"><article id="left"></article><article id="right"></article></div>
+<div class="note" id="why"></div>
+<section><div class="between"><h2>All scenarios</h2><div class="legend" id="legend"></div></div>
+<div class="scroll"><table><thead><tr><th>Policy</th><th>72 cases each</th><th>Confirmed</th><th>Duplicate</th><th>Missing</th><th>Unconfirmed</th></tr></thead><tbody></tbody></table></div>
+<p>Confirmed means one booking with a matching receipt. Unconfirmed means one booking without confirmation. Missing means no booking.</p>
+</section>
+<footer>Offline simulation &nbsp; / &nbsp; 6 conditions × 4 provider contracts × 3 retry delays × 5 policies. All scenarios have equal weight. No real bookings, model calls or production traffic.</footer>
+</main>
+<script>
+const report=__REPORT__;
+const labels={fresh_key:'Fresh key',reuse_key:'Reuse key',never_retry:'Never retry',lookup_retry:'Lookup + retry',replayfence:'ReplayFence'};
+const colors={confirmed:'green',duplicate:'red',missing:'grey',unconfirmed:'amber'};
+const el=id=>document.getElementById(id);
+for(const [k,v] of Object.entries(labels))if(k!=='replayfence')el('policy').add(new Option(v,k));
+el('legend').innerHTML=Object.entries(colors).map(([k,c])=>'<span><i style="background:var(--'+c+')"></i>'+k+'</span>').join('');
+for(const [k,row] of Object.entries(report.summary)){
+ const bars=Object.keys(colors).filter(i=>row[i]).map(i=>'<i style="flex:'+row[i]+';background:var(--'+colors[i]+')"></i>').join('');
+ document.querySelector('tbody').insertAdjacentHTML('beforeend','<tr><td>'+labels[k]+'</td><td><div class="bar">'+bars+'</div></td>'+Object.keys(colors).map(i=>'<td>'+row[i]+'</td>').join('')+'</tr>');
+}
+function draw(id,policy){
+ const s=report.cases.find(x=>x.policy===policy&&x.delay===Number(el('delay').value)&&x.contract===el('contract').value&&x.fault===el('fault').value);
+ el(id).innerHTML='<div class="between"><div><small>'+s.writes+(s.writes===1?' write':' writes')+' / '+s.reads+(s.reads===1?' read':' reads')+'</small><h2>'+labels[policy]+'</h2></div><span class="badge '+s.outcome+'">'+s.effects+' booked · '+s.outcome+'</span></div><ol>'+s.trace.map(([t,msg])=>'<li><time>+'+t+'s</time>'+msg+'</li>').join('')+'</ol>';
+ return s;
+}
+function render(){
+ const a=draw('left',el('policy').value),b=draw('right','replayfence');
+ const reason=b.trace.filter(x=>x[1].startsWith('Journal:')).pop()[1].split(' ')[1];
+ const text={written:'The first request returned a receipt.',reconciled:'An exact lookup found the original booking. No second write was necessary.',replayed:'The provider promises atomic key reuse. ReplayFence sent the same key within its eight-second budget.',no_deduplication:'A missing record cannot prove the first request failed. Without key protection, ReplayFence pauses for review.',outside_window:'The eight-second retry budget expired. Reusing the key after provider expiry could create another booking.',lookup_unavailable:'The lookup failed. ReplayFence leaves the outcome unresolved.',unknown_outcome:'Both sends failed to return a receipt. A person or later lookup must resolve the outcome.'};
+ el('why').textContent=(a.outcome==='duplicate'&&a.reported?'The client reported success even though two bookings exist. ':'')+text[reason];
+}
+document.querySelectorAll('select').forEach(s=>s.onchange=render);render();
+</script>
+</html>

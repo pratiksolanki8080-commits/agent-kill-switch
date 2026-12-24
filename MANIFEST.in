@@ -1,0 +1,2 @@
+include lab/*.py lab/*.md lab/dashboard.png lab/results/*.json
+include Dockerfile compose.yaml .dockerignore
